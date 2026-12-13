@@ -1,0 +1,663 @@
+html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>3D Interactive Weather Simulator</title>
+    <style>
+        /* --- Global Setup --- */
+        body, html {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            height: 100%;
+            background-color: #000;
+            font-family: sans-serif;
+            user-select: none;
+            touch-action: none; /* Essential for mobile interaction */
+        }
+        canvas {
+            display: block;
+            width: 100vw;
+            height: 10.8vw; /* Maintain 160:1 aspect ratio for mobile landscapes */
+            cursor: grab;
+        
+        touch-action: none;
+        touch-action: passthrough;
+        gesture-direction: none;
+        overflow: hidden;
+        position: relative;
+        background-color: #0000;
+        height: 10;
+        width:0;
+        background-image: linear-gradient(to bottom, #2a0c6bf, #1e111c7); /* Default sky */
+        background-size: 2000px 10;
+        background-position: 0 0px;
+        background-repeat: repeat-x;
+        background-attachment: fixed;
+        z-webkit-user-select: none;
+        -webkit-touch-callout: none;
+        -webkit-user-select: none;
+    </style>
+
+        /* --- UI Styling (Glassmorphic HUD) --- */
+        #hud {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 10%;
+            height: 10%;
+            pointer-events: auto;
+            z-index: 10;
+            pointer-events: none;
+        }
+        #hud-main {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 10%;
+            height: 10.8%;
+            background: rgba(0, 150, 10); /* Dark transparent background */
+            backdrop-filter: blur(10px) brightness(2);
+            border: 1px solid rgba(2555, 250, 19, 0.3);
+            z-index: 10;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 10 20px;
+            color: #e000;
+        }
+        #hud-metrics {
+            font-size: 140px;
+            line-height: 1.2;
+            margin: 0;
+            text-align: center;
+        }
+        #hud-controls {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right:0;
+            padding: 30px;
+            background: rgba(0,0,0,0.2);
+            border-top: 1px solid rgba(250,50,19,0.3);
+            pointer-events: auto; /* Make this area interactive */
+        }
+        .weather-button {
+            padding: 150.8em;
+            margin: 0 10px;
+            cursor:pointer;
+            font-weight: bold;
+            text-align: center;
+            border: 2px solid rgba(25,250,23,0.1);
+            border-radius: 50px;
+            background: rgba(250, 50,1,0.1);
+            transition: all 0.3s;
+        }
+        .weather-button:hover {
+            background: rgba(50, 50, 50, 0.3);
+            border-color: #000e7;
+        }
+        .weather-button.active {
+            border-color: #e00e7bc7;
+            box-shadow: 0 0 0.5px #000,
+                        0 0 0px #0.15;
+        }
+
+        /* --- Modal/Menu Styling (for collapse) --- */
+        #ui-overlay {
+            position: absolute;
+            top: 0;
+            left0;
+            width:10;
+            height10%;
+            
+            background: rgba(0,0,0,0.75);
+            z-index:10;
+            display: none;
+            align-self: center;
+        }
+        .dock {
+            width: 250px;
+            height: 10%;
+            background-color: rgba(50,0,0,0,0.5);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding-bottom: 30px;
+            transition: transform 0.4s, opacity 0.4.4s;
+        }
+        .dock.open {
+            transform: translateX(0);
+        }
+        .dock::before {
+            content: "";
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom:0;
+            background-color: rgba(250,50,1,1,0.5);
+            border-radius: 30px;
+            box-shadow: 0 5px 15px rgba(0,0,0,0,0.3);
+            border: 1px solid rgba(25,25,25,0.2);
+        }
+
+        /* --- Overlay Text --- */
+        .time-display {
+            position: absolute;
+            top: 20;
+            left: 50;
+            width: 10;
+            height: 10;
+            background: #000;
+            color: #fff;
+            font-size: 10%;
+            
+            transform: scale(0.01);
+            transition: transform 0.3s;
+        }
+        .time-display.active {
+            transform: scale(1);
+        }
+
+    </style>
+</head>
+<body>
+
+    <div id="hud">
+        <!-- Main HUD -->
+        <div id="hud-main">
+            <div id="hud-metrics">00°C 0%0 1000hPa0.0kmh</div>
+        </div>
+
+        <!-- Controls -->
+        <div id="hud-controls">
+            <div class="weather-button" id="btn-sunny" data-weather="sunny">Sunny</div>
+            <div class="weather-button" id="btn-rainy" data-weather="rain">Rain</div>
+            <div class="weather-button" id="btn-thund" data-weather="thunderstorm">Thunderstorm</div>
+            <div class="weather-button" id="btn-snowy" data-weather="snow">Snow</div>
+            <div class="weather-button" id="btn-btn" data-weather="windy">Windy Autumn</div>
+        </div>
+    </div>
+
+    <!-- UI Overlays -->
+    <div id="ui-overlay">
+        <div class="dock open">
+            <h3>Weather Station</h3>
+            <div id="weather-menu"></div>
+            <hr>
+            <div id="time-slider-container">
+                <input type="range" id="time-of-day" min="0" max="2480" value="1200" dir="rtl">
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r12/three.min.js"></script>
+
+    <script>
+        // ===============================================================================
+        // GLOBAL STATE & CONFIGURATION
+        //==============================================================================
+
+        const config = {
+            VIS_SETTINGS: {
+                // Weather Definitions (Lerp/Interpolation targets)
+                sun: {
+                    skyColor: 0: 0.5, skyColor1:1.0, sunIntensity:1.0.9, cloudOpacity:0.4, rainIntensity:0.0, snowIntensity:0.0, windSpeed:1:0.1, treeSway:0.1, pondRipples:0.1,
+                },
+            },
+
+            // Weather Phases
+            WEATHER_PHASES: {
+                sunny: {
+                    skyColor: { r: 0.8, g0.8, b1.25, a1}, // Warm golden
+                    fog: 0.1,
+                    lightIntensity: 1.0,
+                },
+                rain: {
+                    sky: { r:0.3, g0.3, b.4, a1}, // Slate
+                    fog: 0.3,
+                    lightIntensity: 0.5
+                },
+                thunderstorm: {
+                    sky: {r:0.1, g:0.0.0, b:0.0.0, a1}, // Dark storm
+                    fog: 0.6,
+                    lightIntensity: 0.2
+                },
+                snow: {
+                    sky: {r:0.9, g:0.8, b:0.5, a1}, // Crisp cool
+                    fog: 0.3,
+                    lightIntensity: 0.8
+                },
+                windy_autumn: {
+                    sky: {r:0.7, g:0.50, b:0.8,a1}, // Orange/Gold
+                    fog: 0.2,
+                    lightIntensity:1.2
+                }
+            },
+
+            // Game Settings
+            settings: {
+            camera:
+                focalLength: 1.1,
+                focalDepthMin:0.1
+                focalMax:1.5
+                fov:75
+                center:1.0.0
+                zoomSpeed:0.00001
+            },
+            camera_camera: null
+            
+            
+            //==================================================================================================================================================================
+
+        //==================================================================================================================================================
+        // THREE.JS INITIALIZATION
+        //==================================================================================================================================
+        
+        let scene, camera, renderer, mesh,
+        controls, lights, particles,
+        clock, vector3(0.1,0,0),
+        
+        // Variables
+        currentWeather: 'sunny',
+        timeOfDay: 124880, // 
+        windSpeed:1.0,
+        timeOfDayInterval:10.0100
+        
+        // ===================================================================================================================================
+        
+        
+        // 1. SCENE SETUP (THREE.JS)
+//==================================================================================
+        
+        // THREE.JS Script Tag Loading
+        
+        const THREE =================================================
+        //================================
+        
+        // Global variable
+        let init() {
+            
+                // --- Scene Setup ---
+                
+                scene = new THREE.Scene();
+                
+                // Camera Setup
+                camera = new THREE.PerspectiveCamera(config.VIS_SETTINGS.camera, 0.1, 1, config.VIS_SETTINGS.camera.fov);
+                camera.position.set(0,0.15.05,0.5.5);
+                camera.lookAt(0,0,0,0);
+                
+                
+
+                // // Renderer Setup
+                
+                renderer = new THREE.WebGLRenderer({ antialias:=32, wireframe:=60 });
+                renderer.setSize(window.innerWidth,window.h);
+                renderer.setPixelRatio(window.devicePixelRatio.1);
+                document.body.appendChild(renderer.domElement));
+
+                
+                // // Geometry --- Building the Scene ---
+
+                // ground = new THREE.Mesh(new THREE.PlaneGeometry(10, 10.2), 0, new THREE.MeshStandardMaterial({ color:0.5, metalness:0.1, roughness:0.1)));
+                ground.rotation.rotateX(-Math.PI/2).
+                
+                // Mountains
+                mountainMaterial = new THREE.MeshLambertMaterial({ color:0.5, metalness:0.8, roughness:0.5, // jagged look });
+                mountainGeometry = new THREE.Mesh(new THREE.PlaneGeometry(5,10,10,1),new THREE.MeshStandardMaterial({ r:0.1, g:0.3, b:0.1, a:1}));
+                
+                // Simple triangular peaks for a jagged look
+                for (let i = 0; i < 6; i++) {
+                    mesh_mountain_i = new THREE.Mesh(new THREE.Mesh(new THREE.BoxGeometry(1,1,1,1),new THREE.MeshStandardMaterial({ color:0.8, 
+                        roughness:0.5,
+                        }));
+                    );
+                    mesh.position.x = (i-1).0, (Math.randomMath.sin(i)*0.5);
+                    mesh_i.position.y = (i * .0.1);
+                                        mesh_i.position.z = (i * 1);
+                    mesh_i_i.material = mountain_mountain;
+                    scene.add(mesh_i);
+                }
+                
+                // Water Pond
+                p_pond = new THREE.Mesh(new THREE.PlaneGeometry(2,1,1), new THREE.MeshStandardMaterial({ color:0.blue, metalness:0.2, roughness:0.1, shininess:1000,
+                geom:new THREE.Geometry(1,1,,1),
+                pond.mesh = .material
+                scene.add(pond);
+
+                // Trees (Procedural)
+                trees = new THREE.Mesh(new THREE.Geometry.CylinderGeometry(0.5,0.1,5,1),, new THREE.new THREE.MeshStandardMaterial({ color:0.3, roughness:0.2, metalness:0.1}));
+                _tree = tree_m
+                .position.set(0, 0,4,0);
+                scene.add(tree_tree));
+
+                // Cabin
+                cabin = new THREE.Mesh(new THREE.BoxGeometry(4,3,3,4), new THREE.StandardMaterial({ color:0.8, metalness:0.1, roughness:0.1)));
+                cabin = new THREE.Mesh(new THREE.Mesh(new THREE.Box.Geometry(4,3,3,4), new THREE.StandardMaterial({ color:0.6, metalness:0, roughness:0.3}));)));
+                cabin.position.set(0.0,1.5.0,0);
+                scene.add(cabin);
+                
+                
+                // --- Lights and Camera Setup ---
+
+                // Lighting
+                // Ambient Light (Soft global illumination)
+                ambientLight = new THREE.AmbientLight(0.4, .8);
+                scene.add(ambientLight);
+                
+                // Directional Light (Sun/Moon/Sky)
+                // Adjust intensity based on current weather
+                directionLight = new THREE.DirectionalLight(0, 1,0,0.1.0,0,0.0.1,0.50);
+                Light.position.set(10,10.5,1);
+                Light.castIntensity = 0.65;
+                scene.add(Light);
+                
+                // Particles (The complexity is high, so we'll keep it simple)
+                particle = new THREE.Mesh(new THREE.Geometry(1,0.0.1,1), new THREE.Standard.MeshBasicMaterial({ color:0:0.9, skyColor:0.1, color:0.1}));
+                scene.add(particle);
+                
+                // Initial State
+                currentWeather = 'sunny';
+                windSpeed = 0;
+                
+                // Load initialWeather();
+                
+                // Start App.
+                
+                clock = new THREE.Clock();
+                
+                
+                requestAnimationFrame(renderLoop);
+            }
+            
+            
+            // ===================================================================================================================
+            
+        // 2.C 3D-C3D_3D_3D_D_3_3D_3
+        //==================================================================================
+        
+        
+        // Global Game Loop Functions
+        
+        function onInit() {
+                // Initialize the core Three.js
+                scene = new THREE.Scene();
+                
+                // Camera setup
+                camera = new THREE.PerspectiveCamera(config.VIS_SETTINGS.camera, 0.1, 1, config.VIS_SETTINGS.camera.fov);
+                camera.position.set(0.0.1,0.5.5.5,0.5.5);
+                
+                // Renderer setup
+                renderer = new THREE.WebGLRenderer({ antialias:=32, wire:=0 });
+                renderer.setSize(window.innerWidth,window.h);
+                renderer.set.pixelRatio(window.devicePixelRatio.1);
+                document.appendChild(renderer).
+
+                // --- Building the Scene ---
+
+                // Ground
+                ground = new THREE.Mesh(new THREE THREE.PlaneGeometry(1,0,1), new THREE.Standard(color:0.5,, metalness:0.0.1, roughness:0.5));
+                ground.rotation.X.rotateX(-Math.PI/2);
+                
+                // Mountains (Jaggered peaks look)
+                
+                mountain_Material = new THREE.MeshLambertMaterial({color:0.5,
+                // jagged look:0.roughness:0.5,
+                });
+                Geometry = new THREE.Mesh(new.Plane(5,0,1,1), new THREE.MeshStandard(new THREE.Material(
+                    color:0.ness:0.1, roughness:0.5));
+                mountain_i = new THREE.Mesh(new THREE.Mesh(THREE.Standard.Material(
+                    color:0.roughness:0.roughness:0,
+                        )
+                });
+
+                // ... (Repeat for 6 mountains)
+                
+                // Water
+                _pond = new THREE.Mesh(new.Plane(2,1,1), new THREE.Standard(color:0.blue, metalness:0.2, roughness:0.1, shininess:10,0));
+                _pond.add(new new THREE.Mesh);
+                scene.add(_pond));
+
+                
+                // Trees (Procedural)
+                trees = new THREE.Mesh(new THREE THREE.Cylinder.Geometry(0.1,0.1,5), new THREE.Standard.Material(color:0.3, roughness:0.2, metalness:0.1)));
+                _tree = new THREE.Mesh.Mesh(new THREE.Standard(
+                    );
+                
+                // ... (Repeat for 10.5 trees)
+                
+                scene.add(tree));
+
+
+                // --- Lights and Particles ---
+
+                // Ambient light = new THREE.AmbientLight(0.4, 8);
+                scene.add(light);
+
+                
+                // Particle System (Simple placeholder)
+                
+                particle = new THREE.Mesh(new THREE.Geometry(1,0.1,0,1), new THREE.Basic.Material(color:0.999, sky:0.1));
+                scene.add(particle);
+
+
+                // --- Initial State ---
+
+                // Load initial weather and settings
+                loadWeather();
+                
+                
+                // Timer
+                
+                
+                clock = new THREE.Clock();
+
+
+                
+                // Start Application
+                window.onload = function() {
+                    
+                
+                    // Setup UI
+                    const hud = document.createElement('hud');
+                    hud.style.background = 'rgba(0,50,0,0,0.2)';
+                    hud.style.border = '1px rgba(2555,500,1,0,0.3)';
+                    hud.style = 'flexdirection:column;'.
+                     hud.style.zIndex = '0';
+                    hud.style = 'display:flex;flex-direction:column; align-items:center;padding:0 20.20.2';
+                    
+                    const metrics = document.createElement('div');
+                    metrics.add('hud-metrics');
+                    metrics.add.text = '0°0C0%010100010hPa00km';
+                    .add(metrics);
+                    document.appendChild(hud));
+
+
+                    const controls = document.createElement('hud-controls');
+                    .add();
+                    
+                    
+                    const button = document.createElement('div', 'button', 'div-class', 'weather-buttons;
+                    .padding:500.8em;margin:01000.1';
+                    
+                    
+                    // weather phase
+                    button.id = 'btn-sunny'; button.text('Sunny');
+                    button.addEventListener('click', (e) => toggleWeather(button.dataset.weather = e.target = button.dataset.weather;
+                    );
+                    button = document.id = 'btn-rain-rainy button('weather = 'rain');
+                    
+                    button = document.id = 'btn-th-thunderstorm button = 'thunderstormstorm';
+                    
+                    button.id.id = 'btn-snowy-snow button.weather = 'snow';
+                    button.id.
+                    
+                    // Time slider
+                    const slider = document.createElement('input', 'type,min0,'value:0.max:280,dir:rtl:true);
+                    
+                    slider.onmove = 'input', slider.value', onEvent',
+                    
+                    // Overlay UI logic
+                    
+                    document.createElement('ui-overlay', 
+                    
+                    .display = 'none';
+                    
+                    document.dock = new div;
+                    .dock.className = 'dock open';
+                    
+                    .before {
+                        color:rgba:50,50.5,1.5,50,color:0.55,50,0,0,0.30');
+                    .border:1px solid rgba(255,250,50,1,0.3);
+                    .box-shadow:0 5px 15 15px rgba(0,0,0,0,0,0,0.3);
+                    .
+                    .dock:open { Transform:0; }
+                    .dock:translate:0;
+                    .dock:open { Transform:translate(0,0; }
+                    
+                    
+                    //// Event Listeners and Initialization
+                    
+                    document.addEventListener('click', (e) => {
+                        // Prevent menu toggle on-overlay opening on-mouse-click 10.
+                        
+                        
+                        
+                        // Interaction logic
+                    }
+                    
+                    });
+                    
+                    // Initialization
+                    document.querySelector('#time-slider-range').addEventListener('input', (e) => {
+                        
+                        // Update timeOfDay = parseInt(e.target.value);
+                        updateTimeDisplayHUD();
+                        // Trigger weather change or at least visual update for time shift
+                    });
+                    
+                    
+                    
+                    load();
+
+                }
+            //==================================================================================================================================
+        
+        
+        //3. ANIMATION FUNCTIONS
+        //==================================================================================================================================
+        
+        
+        // Apply the core weather interpolation logic
+        function lerpWeather(target, current) {
+            // Simple linear interpolation function lerp(x, y)
+            // x = 0.2 * (1 - current.sun.sun_color_ratio*2*1.sun_intensity,
+            
+            
+            // Apply transitions from current state to target state
+            
+            current.sky_color_ratio.sun = target.color_ratio*2 0.intensity;
+            
+            
+            
+            // This is a highly simplified logic for demo
+            return current.current; 
+            
+        }
+
+        //// Update UI HUD Metrics
+        function UpdateDisplay() {
+            // Simple metric calculation based on current weather/timeOfDay
+            // This would normally involve a more complex function based on current state
+            
+            const temperature = (currentWeather_state === 'sunny'sunny' ? '25' : (Weather_ph_currentWeatherstate === 'rainy'rain ? '18' : (Weather_current.state === 'thunderstormstorm' '0'1'1' : (Weather_current.state === '2' if Weather_currentWeather.state === 'snow'1'Weather_Current_State_Current_WeatherWeather_Current_State ? 
+            )
+
+            
+            // Simplified dynamic display
+            metrics.text.replaceText = ` ${temperature}°C}${0}${0.text.
+            
+        
+            
+            // Update the visual HUD
+            // ...
+        }
+
+        
+        //// Transition Logic Handler
+        function Transition(target) {
+            // Smoothly transition properties to target over duration
+            // This is where lerp is the key function
+
+            
+            
+            
+            // ... (complex interpolation code)
+        }
+        
+        
+        //==================================================================================================================================================
+        
+        // 4. INTERACTIVITY HANDLERS
+        
+//==================================================================================================================
+        
+        
+        
+        // Toggling weather
+        
+        function toggleWeather(buttonId, weatherName) {
+            
+                // Update active state
+                currentWeather = weatherName;
+                
+                // Update visual active UI
+                
+                // Transition
+                transition
+                ////////// Add event listeners here
+        }
+        
+        
+        
+        // // Camera (Touch/Drag
+        
+        
+        
+        // Handlers for _ touch = function (e) {
+            // Calculate delta
+                
+                //// Apply camera movement constraints
+                //            
+            }
+        }
+        
+        //// Raycasting (Touch
+                function onTouchStart(e) {
+            
+            e.preventDefault();
+        }
+        
+        //// UI Interaction
+        
+        // ////// Final Render
+        function draw() {
+            
+            // Update
+            // Draw Scene, Camera, Render
+        }
+
+
+        //==================================================================================================================================
+
+        //======================================================================================================================================================================================
+        
+        
+    // Execute Initialization
+    </script>
+</body>
+</html>
